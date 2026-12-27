@@ -14,7 +14,7 @@
     "mcName": { "type": "string", "default": "MCQQ", "description": "Bot display name in Minecraft chat." },
     "mcToMinecraft": { "type": "boolean", "default": true, "description": "Forward QQ group messages to Minecraft chat." },
     "requireBind": { "type": "boolean", "default": false, "description": "Only process messages from bound groups." },
-    "mcToAiSessionLimit": { "type": "integer", "default": 10, "description": "Rolling per-group context window (mc_to_ai_session equivalent)." },
+    "mcToAiSessionLimit": { "type": "integer", "default": 10, "description": "Rolling per-group context window." },
     "maxMessageLength": { "type": "integer", "default": 200, "description": "Long-message slicing length." },
     "binds": {
       "type": "object",

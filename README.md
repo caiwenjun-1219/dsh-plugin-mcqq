@@ -1,13 +1,12 @@
 # Minecraft QQ bridge
 
-Bridges QQ (OneBot 11) and Minecraft chat for a DeepSeek Harness agent, mirroring
-[kterna/astrbot_plugin_mcqq](https://github.com/kterna/astrbot_plugin_mcqq).
+Bridges QQ (OneBot 11) and Minecraft chat for a DeepSeek Harness agent.
 
 ## What it does
 
 - QQ group messages reach the agent; the agent's reply is sent back to the Minecraft chat (tellraw, with § formatting).
 - Minecraft server events (start/stop, join/leave, chat, command) are broadcast to bound QQ groups.
-- `/qq` admin commands in bound groups: help, status, check, bind, syncbind, unbing, temp (same semantics as the AstrBot plugin).
+- `/qq` admin commands in bound groups: help, status, check, bind, syncbind, unbing, temp.
 - Per-group isolated conversation context with a rolling window.
 
 ## Install
@@ -21,7 +20,7 @@ Install this directory as a bundle in Plugin Manager (Local directory installati
 - `server.websocket` — WebSocket endpoint of the MC plugin (default `ws://127.0.0.1:32767/mcqq:websocket`).
 - `bot.qqId` / `bot.mcName` — identity used in messages.
 - `channels` — which events are broadcast (server start/stop, join/leave, chat, command) and the
-  Minecraft chat window ratios exactly like `plugins.mcqq` in AstrBot.
+  Minecraft chat window ratios.
 - `binds` — initial `groupId -> mcServer` bindings; `/qq bind` adds more at runtime.
 
 ## Notes

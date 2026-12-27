@@ -1,5 +1,5 @@
 'use strict'
-// dsh-plugin-mcqq entry. Mirrors astrbot_plugin_mcqq:
+// dsh-plugin-mcqq entry:
 // QQ group -> agent -> Minecraft chat, MC events -> QQ broadcast, /qq admin commands.
 
 const { McClient, componentsToTellraw, stripMinecraftFormattingCodes } = require('./lib/mc-protocol')
@@ -24,7 +24,7 @@ function apply(ctx, config) {
     binds: new Map(Object.entries(config.binds || {})),
     tempBroadcast: null,
     mcToAi: new Map(), // groupId -> [{role, name, content}]
-    exitPending: new Set(), // group_message.py exit confirmation state
+    exitPending: new Set(), // exit confirmation state (two-message /qq exit)
   }
 
   const rcon = new McClient({
@@ -51,24 +51,24 @@ function apply(ctx, config) {
     const text = extractText(event.message)
     if (!text) return
 
-    // robot_command: /qq admin commands in bound groups.
+    // /qq admin commands in bound groups.
     if (text.startsWith('/qq')) {
       const reply = await commands.runCommand({ text, groupId, state, serverInfo: rcon })
       if (reply) onebot.sendAction('send_group_msg', { group_id: Number(groupId), message: [{ type: 'text', data: { text: reply } }] })
       return
     }
 
-    // group_message.py: message must reach the model; the agent decides when to reply.
+    // message must reach the model; the agent decides when to reply.
     const bound = state.binds.get(groupId)
     if (!bound && config.requireBind) return
 
-    // Rolling per-group context (mc_to_ai_session equivalent).
+    // Rolling per-group context (per-group isolated conversation window).
     const history = state.mcToAi.get(groupId) || []
     history.push({ role, name, content: stripMinecraftFormattingCodes(text) })
     while (history.length > config.mcToAiSessionLimit) history.shift()
     state.mcToAi.set(groupId, history)
 
-    // The bot mention turns the message into an agent request (mc_to_ai_session semantics).
+    // The bot mention turns the message into an agent request.
     const mentioned = isMentioned(event.message, config.qqId)
     const prompt = mentioned
       ? `[QQ群 ${groupId}] ${name}(${role}): ${text}`
@@ -77,7 +77,7 @@ function apply(ctx, config) {
       ctx.agent.followup(prompt)
     }
 
-    // Fan out the message to the Minecraft chat (group_message -> mc_message path).
+    // Fan out the message to the Minecraft chat (group message -> MC message path).
     if (bound && config.mcToMinecraft) {
       const components = [{ text: `${name}: ${stripMinecraftFormattingCodes(text)}` }]
       await rcon.sendTellraw(components).catch((err) => logger.error?.(`mcqq tellraw failed: ${err.message}`))
@@ -179,7 +179,7 @@ function apply(ctx, config) {
   }
 
   // ---------- Minecraft -> QQ: server event broadcasts ----------
-  // Mirrors MinecraftServerHandler: start/stop, join/leave, chat, command.
+  // Mirrors the MCQQ Minecraft server event model: start/stop, join/leave, chat, command.
   const broadcast = (components) => broadcastToGroups(onebot, [...state.binds.keys()], components)
 
   // The MC plugin pushes events over the same OneBot WS socket or a dedicated channel.
@@ -210,7 +210,7 @@ function apply(ctx, config) {
   }
 }
 
-// Schemastery-compatible Config: mirrors the AstrBot plugins.mcqq fields.
+// Schemastery-compatible Config: mirrors the MCQQ plugin config fields.
 const Config = {
   type: 'object',
   properties: {

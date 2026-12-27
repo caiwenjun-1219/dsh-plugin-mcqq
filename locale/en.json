@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Minecraft QQ bridge",
-    "description": "Bridges QQ (OneBot 11) and Minecraft chat for the agent: group messages reach the model, replies return to Minecraft, and server events are broadcast to bound groups. Mirrors astrbot_plugin_mcqq, including its /qq admin commands.",
+    "description": "Bridges QQ (OneBot 11) and Minecraft chat for the agent: group messages reach the model, replies return to Minecraft, and server events are broadcast to bound groups, with /qq admin commands.",
     "detail": "docs/DETAIL.md"
   }
 }

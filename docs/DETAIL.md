@@ -1,8 +1,8 @@
 # Minecraft QQ bridge — details
 
-Bridges QQ (OneBot 11) and Minecraft chat for a DeepSeek Harness agent. Functional parity with
-astrbot_plugin_mcqq: group messages reach the model, replies return to Minecraft, server events are
-broadcast to bound groups, and `/qq` admin commands manage bindings.
+Bridges QQ (OneBot 11) and Minecraft chat for a DeepSeek Harness agent: group messages reach the
+model, replies return to Minecraft, server events are broadcast to bound groups, and `/qq` admin
+commands manage bindings.
 
 ## Functionality
 

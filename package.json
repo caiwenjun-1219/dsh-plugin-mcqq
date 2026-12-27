@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-mcqq",
   "version": "0.1.0",
-  "description": "Minecraft QQ bridge for DeepSeek Harness: OneBot 11 (QQ) <-> Minecraft chat, mirroring astrbot_plugin_mcqq",
+  "description": "Minecraft QQ bridge for DeepSeek Harness: OneBot 11 (QQ) <-> Minecraft chat",
   "type": "commonjs",
   "main": "index.js",
   "license": "AGPL-3.0",
@@ -17,6 +17,7 @@
     "docs",
     "icon.svg",
     "README.md",
+    "README.zh-CN.md",
     "config.schema.json"
   ],
   "dependencies": {
