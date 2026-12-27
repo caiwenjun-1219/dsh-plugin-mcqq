@@ -1,17 +1,19 @@
 'use strict'
 // dsh-plugin-mcqq entry:
-// QQ group -> agent -> Minecraft chat, MC events -> QQ broadcast, /qq admin commands.
+// QueQiao (Minecraft server Mod/Plugin) WebSocket -> agent -> Minecraft chat broadcast,
+// with RCON command support via QueQiao's send_rcon_command API.
 
-const { McClient, componentsToTellraw, stripMinecraftFormattingCodes } = require('./lib/mc-protocol')
-const { OneBotServer } = require('./lib/ws-server')
+const { QueQiaoClient } = require('./lib/queqiao-client')
 const {
-  mapRole,
-  extractText,
-  isMentioned,
+  textToComponents,
   buildAiComponents,
+  formatChatEvent,
+  formatNoticeEvent,
   sliceLong,
-  broadcastToGroups,
-} = require('./lib/onebot-adapter')
+  applyTimePlaceholders,
+  STRIP,
+} = require('./lib/queqiao-api')
+const { stripMinecraftFormattingCodes } = require('./lib/mc-protocol')
 const commands = require('./lib/commands')
 
 /**
@@ -21,81 +23,79 @@ const commands = require('./lib/commands')
 function apply(ctx, config) {
   const logger = console
   const state = {
-    binds: new Map(Object.entries(config.binds || {})),
     tempBroadcast: null,
-    mcToAi: new Map(), // groupId -> [{role, name, content}]
-    exitPending: new Set(), // exit confirmation state (two-message /qq exit)
+    mcToAi: new Map(), // channelKey -> [{role, name, content}]
   }
 
-  const rcon = new McClient({
-    host: config.rconHost,
-    port: config.rconPort,
-    password: config.rconPassword,
-    logger,
-  })
-  const onebot = new OneBotServer({
-    port: config.onebotPort,
-    path: config.onebotPath,
-    secret: config.onebotSecret,
-    token: config.onebotToken,
+  const client = new QueQiaoClient({
+    url: config.queqiaoUrl,
+    selfName: config.selfName,
+    accessToken: config.accessToken,
+    reconnectInterval: (config.reconnectInterval ?? 5) * 1000,
+    reconnectMaxTimes: config.reconnectMaxTimes ?? Infinity,
     logger,
   })
 
-  // ---------- QQ -> agent -> Minecraft ----------
-  onebot.onEvent = async (event) => {
-    if (!event || event.post_type !== 'message' || event.message_type !== 'group') return
-    const groupId = String(event.group_id)
-    const sender = event.sender || {}
-    const name = sender.nickname || sender.card || String(sender.user_id)
-    const role = mapRole(sender.role)
-    const text = extractText(event.message)
-    if (!text) return
+  // ---------- QueQiao event -> agent ----------
+  client.onEvent = async (event) => {
+    if (!event || typeof event !== 'object') return
 
-    // /qq admin commands in bound groups.
-    if (text.startsWith('/qq')) {
-      const reply = await commands.runCommand({ text, groupId, state, serverInfo: rcon })
-      if (reply) onebot.sendAction('send_group_msg', { group_id: Number(groupId), message: [{ type: 'text', data: { text: reply } }] })
+    // Only handle event pushes (post_type is 'message'/'notice', not 'response').
+    if (event.post_type === 'response') return
+
+    // /mcqq admin commands from any channel.
+    const rawText = STRIP(event.message ?? event.raw_message ?? '')
+    if (rawText.startsWith('/mcqq')) {
+      const reply = await commands.runCommand({ text: rawText, state, client })
+      if (reply) {
+        await client.broadcast(textToComponents(reply, { prefix: '[MCQQ] ' })).catch(() => {})
+      }
       return
     }
 
-    // message must reach the model; the agent decides when to reply.
-    const bound = state.binds.get(groupId)
-    if (!bound && config.requireBind) return
+    // Rolling per-server context (per-server_name isolated conversation window).
+    const channelKey = event.server_name || 'default'
+    const history = state.mcToAi.get(channelKey) || []
 
-    // Rolling per-group context (per-group isolated conversation window).
-    const history = state.mcToAi.get(groupId) || []
-    history.push({ role, name, content: stripMinecraftFormattingCodes(text) })
-    while (history.length > config.mcToAiSessionLimit) history.shift()
-    state.mcToAi.set(groupId, history)
+    let prompt = null
+    if (event.event_name === 'PlayerChatEvent' || event.sub_type === 'player_chat') {
+      const p = event.player || {}
+      const name = p.nickname || p.name || p.username || 'unknown'
+      const role = p.is_op ? 'op' : 'player'
+      history.push({ role, name, content: rawText })
+      while (history.length > config.sessionLimit) history.shift()
+      state.mcToAi.set(channelKey, history)
 
-    // The bot mention turns the message into an agent request.
-    const mentioned = isMentioned(event.message, config.qqId)
-    const prompt = mentioned
-      ? `[QQ群 ${groupId}] ${name}(${role}): ${text}`
-      : null
+      // Chat message reaches the model with full player context (id, uuid, server).
+      prompt = formatChatEvent(event)
+    } else if (event.post_type === 'notice') {
+      // Join/quit/death/achievement/command notices: also reach the model for awareness.
+      prompt = formatNoticeEvent(event)
+    }
+
     if (prompt && typeof ctx.agent?.followup === 'function') {
       ctx.agent.followup(prompt)
     }
 
-    // Fan out the message to the Minecraft chat (group message -> MC message path).
-    if (bound && config.mcToMinecraft) {
-      const components = [{ text: `${name}: ${stripMinecraftFormattingCodes(text)}` }]
-      await rcon.sendTellraw(components).catch((err) => logger.error?.(`mcqq tellraw failed: ${err.message}`))
+    // Optional: temp broadcast mode — echo N messages back to chat.
+    if (state.tempBroadcast && state.tempBroadcast.remaining > 0) {
+      state.tempBroadcast.remaining--
+      await client
+        .broadcast(textToComponents(`[广播] ${rawText}`, { color: 'yellow' }))
+        .catch(() => {})
     }
   }
 
-  // ---------- agent -> Minecraft ----------
-  // The agent's reply arrives through the mcqq_say tool; also broadcast MC events below.
+  // ---------- agent -> QueQiao (Minecraft chat) ----------
   const sayTool = {
     name: 'mcqq_say',
     description:
-      'Send a message to the Minecraft chat (and optionally to bound QQ groups). Use after answering a Minecraft or QQ question.',
+      'Send a message to the Minecraft chat via QueQiao broadcast. Use after answering a Minecraft question.',
     parameters: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: 'Message text; § formatting codes are honored.' },
-        toMinecraft: { type: 'boolean', description: 'Send to Minecraft chat (default true).' },
-        toGroups: { type: 'boolean', description: 'Also broadcast to bound QQ groups (default false).' },
+        text: { type: 'string', description: 'Message text; supports Minecraft JSON text component array or plain string.' },
+        color: { type: 'string', description: 'Optional Minecraft color name (e.g. aqua, yellow, red).' },
       },
       required: ['text'],
     },
@@ -111,35 +111,46 @@ function apply(ctx, config) {
       const slices = sliceLong(args.text, config.maxMessageLength)
       let sent = false
       for (const slice of slices) {
-        const components = buildAiComponents(slice, {})
-        if (args.toMinecraft !== false) {
-          await rcon.sendTellraw(components).catch(() => {})
-          sent = true
-        }
-        if (args.toGroups) {
-          await broadcastToGroups(onebot, [...state.binds.keys()], components)
-          sent = true
-        }
+        const components = textToComponents(applyTimePlaceholders(slice), { color: args.color, prefix: '[AI] ' })
+        await client.broadcast(components).catch(() => {})
+        sent = true
       }
       return { sent, slices: slices.length }
     },
   }
 
-  const manageTool = {
-    name: 'mcqq_manage',
+  const rconTool = {
+    name: 'mcqq_rcon',
     description:
-      'Manage the Minecraft QQ bridge: bind/unbind groups, temporary broadcast, status.',
+      'Execute a Minecraft server RCON command via QueQiao and return its output. Use for /list, /give, /tp, server queries etc.',
     parameters: {
       type: 'object',
       properties: {
-        action: {
-          type: 'string',
-          enum: ['status', 'bind', 'unbind', 'temp', 'syncbind'],
-          description: 'Management action.',
-        },
-        groupId: { type: 'string', description: 'Target QQ group id.' },
-        serverName: { type: 'string', description: 'Server name for bind.' },
-        count: { type: 'integer', description: 'Number of temporary broadcast messages for temp.' },
+        command: { type: 'string', description: 'RCON command to execute, e.g. "list" or "give @a diamond 1".' },
+      },
+      required: ['command'],
+    },
+    output: {
+      schema: { type: 'object', properties: { output: { type: 'string' } }, required: ['output'] },
+      render: (_args, value) => [{ type: 'text', text: value?.output ?? '' }],
+    },
+    async execute(args) {
+      try {
+        const output = await client.sendRconCommand(args.command)
+        return { output: typeof output === 'string' ? output : JSON.stringify(output) }
+      } catch (err) {
+        return { output: `RCON error: ${err.message}` }
+      }
+    },
+  }
+
+  const manageTool = {
+    name: 'mcqq_manage',
+    description: 'Manage the Minecraft QueQiao bridge: status, clear session context.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['status', 'clear'], description: 'Management action.' },
       },
       required: ['action'],
     },
@@ -148,22 +159,14 @@ function apply(ctx, config) {
       render: (_args, value) => [{ type: 'text', text: value?.message ?? '' }],
     },
     async execute(args) {
-      const gid = String(args.groupId ?? '')
       switch (args.action) {
-        case 'status':
-          return { message: `bound groups: ${[...state.binds.entries()].map(([g, s]) => `${g}->${s}`).join(', ') || 'none'}` }
-        case 'bind':
-          if (!gid || !args.serverName) return { message: 'groupId and serverName are required' }
-          state.binds.set(gid, args.serverName)
-          return { message: `bound ${gid} to ${args.serverName}` }
-        case 'unbind':
-          state.binds.delete(gid)
-          return { message: `unbound ${gid}` }
-        case 'temp':
-          state.tempBroadcast = { groupId: gid, remaining: Number(args.count) || 0 }
-          return { message: `temporary broadcast armed: ${args.count} messages` }
-        case 'syncbind':
-          return { message: `synced: ${state.binds.get(gid) || 'unbound'}` }
+        case 'status': {
+          const connected = client.ws?.readyState === 1
+          return { message: `QueQiao: ${connected ? 'connected' : 'disconnected'} | sessions: ${state.mcToAi.size}` }
+        }
+        case 'clear':
+          state.mcToAi.clear()
+          return { message: 'session context cleared' }
         default:
           return { message: `unknown action: ${args.action}` }
       }
@@ -175,59 +178,35 @@ function apply(ctx, config) {
   const disposers = []
   if (tools && typeof tools.register === 'function') {
     disposers.push(tools.register(sayTool))
+    disposers.push(tools.register(rconTool))
     disposers.push(tools.register(manageTool))
   }
 
-  // ---------- Minecraft -> QQ: server event broadcasts ----------
-  // Mirrors the MCQQ Minecraft server event model: start/stop, join/leave, chat, command.
-  const broadcast = (components) => broadcastToGroups(onebot, [...state.binds.keys()], components)
-
-  // The MC plugin pushes events over the same OneBot WS socket or a dedicated channel.
-  // For RCON-only setups we expose explicit broadcast helpers the caller can trigger.
+  // ---------- lifecycle ----------
   ctx.effect(() => {
-    onebot.start().catch((err) => logger.error?.(`mcqq onebot start failed: ${err.message}`))
-    rcon.connect?.().catch((err) => logger.warn?.(`mcqq rcon not connected yet: ${err.message}`))
+    client.connect().catch((err) => logger.error?.(`mcqq queqiao connect failed: ${err.message}`))
     return () => {
-      onebot.stop()
-      rcon.disconnect?.()
+      client.disconnect()
       for (const dispose of disposers) {
         try { dispose() } catch { /* ignore */ }
       }
     }
   })
 
-  return {
-    /** Broadcast helpers for external event sources (MC plugin webhooks). */
-    broadcast: {
-      serverStart: () => broadcast([{ text: '服务器已开启' }]),
-      serverStop: () => broadcast([{ text: '服务器已关闭' }]),
-      playerJoin: (name) => broadcast([{ text: `${name} 加入了游戏` }]),
-      playerLeave: (name) => broadcast([{ text: `${name} 离开了游戏` }]),
-      playerMessage: (name, content) => broadcast([{ text: `<${name}> ${content}` }]),
-      command: (name, content) => broadcast([{ text: `${name} 执行了指令: ${content}` }]),
-    },
-    state,
-  }
+  return { client, state }
 }
 
-// Schemastery-compatible Config: mirrors the MCQQ plugin config fields.
+// Schemastery-compatible Config.
 const Config = {
   type: 'object',
   properties: {
-    rconHost: { type: 'string', default: '127.0.0.1' },
-    rconPort: { type: 'integer', default: 25575 },
-    rconPassword: { type: 'string', default: '' },
-    onebotPort: { type: 'integer', default: 8080 },
-    onebotPath: { type: 'string', default: '/OneBotv11' },
-    onebotSecret: { type: 'string', default: '' },
-    onebotToken: { type: 'string', default: '' },
-    qqId: { type: 'string', default: '' },
-    mcName: { type: 'string', default: 'MCQQ' },
-    mcToMinecraft: { type: 'boolean', default: true },
-    requireBind: { type: 'boolean', default: false },
-    mcToAiSessionLimit: { type: 'integer', default: 10 },
+    queqiaoUrl: { type: 'string', default: 'ws://127.0.0.1:8080' },
+    selfName: { type: 'string', default: 'dsh-mcqq' },
+    accessToken: { type: 'string', default: '' },
+    reconnectInterval: { type: 'integer', default: 5 },
+    reconnectMaxTimes: { type: 'integer', default: 0 },
+    sessionLimit: { type: 'integer', default: 10 },
     maxMessageLength: { type: 'integer', default: 200 },
-    binds: { type: 'object', default: {} },
   },
 }
 

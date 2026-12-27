@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Minecraft QQ 桥",
-    "description": "把 QQ（OneBot 11）和 Minecraft 聊天接入智能体：群消息进模型，回复发回 MC，服务器事件广播到绑定群，含 /qq 管理指令。",
+    "title": "Minecraft 鹊桥（QueQiao）",
+    "description": "把 QueQiao（MC 服务端 Mod/Plugin）接入智能体：玩家聊天进模型（含玩家ID/UUID），AI 回复广播回游戏，支持 RCON 命令执行，含 /mcqq 管理指令。",
     "detail": "docs/DETAIL.md"
   }
 }

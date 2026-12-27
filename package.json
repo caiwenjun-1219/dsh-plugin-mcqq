@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-mcqq",
-  "version": "0.1.0",
-  "description": "Minecraft QQ bridge for DeepSeek Harness: OneBot 11 (QQ) <-> Minecraft chat",
+  "version": "0.2.0",
+  "description": "Minecraft QueQiao bridge for DeepSeek Harness: QueQiao (MC server Mod/Plugin) <-> agent, with RCON support",
   "type": "commonjs",
   "main": "index.js",
   "license": "AGPL-3.0",

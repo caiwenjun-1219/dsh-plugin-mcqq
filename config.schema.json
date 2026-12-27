@@ -3,24 +3,12 @@
   "title": "dsh-plugin-mcqq configuration",
   "type": "object",
   "properties": {
-    "rconHost": { "type": "string", "default": "127.0.0.1", "description": "RCON host of the Minecraft server (MCQQ RCON mode)." },
-    "rconPort": { "type": "integer", "default": 25575, "description": "RCON port." },
-    "rconPassword": { "type": "string", "default": "", "description": "RCON password." },
-    "onebotPort": { "type": "integer", "default": 8080, "description": "OneBot 11 forward WebSocket port." },
-    "onebotPath": { "type": "string", "default": "/OneBotv11", "description": "OneBot 11 WebSocket path." },
-    "onebotSecret": { "type": "string", "default": "", "description": "OneBot 11 signature secret (X-Signature-Sha256 verification)." },
-    "onebotToken": { "type": "string", "default": "", "description": "access_token required on the WebSocket connection." },
-    "qqId": { "type": "string", "default": "", "description": "Bot QQ id used for mention detection." },
-    "mcName": { "type": "string", "default": "MCQQ", "description": "Bot display name in Minecraft chat." },
-    "mcToMinecraft": { "type": "boolean", "default": true, "description": "Forward QQ group messages to Minecraft chat." },
-    "requireBind": { "type": "boolean", "default": false, "description": "Only process messages from bound groups." },
-    "mcToAiSessionLimit": { "type": "integer", "default": 10, "description": "Rolling per-group context window." },
-    "maxMessageLength": { "type": "integer", "default": 200, "description": "Long-message slicing length." },
-    "binds": {
-      "type": "object",
-      "default": {},
-      "description": "Initial groupId -> mcServer bindings; /qq bind adds more at runtime.",
-      "additionalProperties": { "type": "string" }
-    }
+    "queqiaoUrl": { "type": "string", "default": "ws://127.0.0.1:8080", "description": "QueQiao WebSocket server URL (the MC Mod/Plugin exposes this)." },
+    "selfName": { "type": "string", "default": "dsh-mcqq", "description": "Adapter name sent in the x-self-name header; must match QueQiao's server_name config." },
+    "accessToken": { "type": "string", "default": "", "description": "Optional Bearer token matching QueQiao's auth_token config." },
+    "reconnectInterval": { "type": "integer", "default": 5, "description": "Reconnect interval in seconds." },
+    "reconnectMaxTimes": { "type": "integer", "default": 0, "description": "Max reconnect attempts (0 = unlimited)." },
+    "sessionLimit": { "type": "integer", "default": 10, "description": "Rolling per-server conversation context window." },
+    "maxMessageLength": { "type": "integer", "default": 200, "description": "Long-message slicing length for broadcast." }
   }
 }

@@ -1,24 +1,28 @@
-# Minecraft QQ bridge — details
+# Minecraft QueQiao bridge — details
 
-Bridges QQ (OneBot 11) and Minecraft chat for a DeepSeek Harness agent: group messages reach the
-model, replies return to Minecraft, server events are broadcast to bound groups, and `/qq` admin
-commands manage bindings.
+Bridges QueQiao (Minecraft server Mod/Plugin) to a DeepSeek Harness agent: player chat reaches the
+model with full player context (nickname, uuid, server name), replies broadcast back to the game,
+RCON commands are supported, and `/mcqq` admin commands manage the bridge.
 
 ## Functionality
 
-- QQ group messages reach the agent; the agent's reply is sent back to the Minecraft chat (tellraw).
-- Minecraft server events (start/stop, join/leave, chat, command) are broadcast to bound QQ groups.
-- `/qq` admin commands: help, status, check, bind, syncbind, unbing, temp.
-- Per-group isolated conversation context with a rolling window.
+- Player chat (`PlayerChatEvent`) reaches the agent; replies broadcast back via QueQiao `broadcast`.
+- Notice events (join/quit/death/achievement/command) reach the model for awareness.
+- RCON command execution via QueQiao `send_rcon_command` (tool `mcqq_rcon`, or `/mcqq rcon <cmd>`).
+- Per-server isolated rolling conversation context with a window of `sessionLimit` messages.
 
 ## Usage
 
 1. Install and enable the bundle in Plugin Manager.
-2. Point your OneBot 11 implementation at the plugin's WebSocket endpoint (`/OneBotv11`).
-3. Connect the Minecraft server with the MCQQ-family plugin (WebSocket mode) or enable RCON mode.
-4. In a bound QQ group, send `@机器人 你好` to talk to the agent; `/qq help` lists admin commands.
+2. Install QueQiao on the Minecraft server and enable its `websocket_server`.
+3. Point `queqiaoUrl` at the QueQiao WebSocket address; `selfName` must match QueQiao's `server_name`.
+4. Chat in-game to talk to the agent; `/mcqq help` lists admin commands.
 
-## Limitations
+## Architecture
 
-- QQ side speaks OneBot 11 forward WebSocket only; webhook (HTTP POST) mode is not implemented.
-- Verified against the MCQQ protocol reference; live QQ/Minecraft interoperability needs an end-to-end run.
+```
+QQ group <--[adapter e.g. nonebot-plugin-mcqq]--> QueQiao (MC Mod/Plugin) <--ws--> this plugin --> DSH agent
+```
+
+The agent receives QueQiao events (player chat with id/uuid, notices) and responds through
+`mcqq_say` (broadcast) and `mcqq_rcon` (server commands).

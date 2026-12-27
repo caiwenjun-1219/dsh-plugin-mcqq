@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Minecraft QQ bridge",
-    "description": "Bridges QQ (OneBot 11) and Minecraft chat for the agent: group messages reach the model, replies return to Minecraft, and server events are broadcast to bound groups, with /qq admin commands.",
+    "title": "Minecraft QueQiao bridge",
+    "description": "Bridges QueQiao (MC server Mod/Plugin) for the agent: player chat reaches the model (with player id/uuid), replies broadcast back to the game, with RCON command support and /mcqq admin commands.",
     "detail": "docs/DETAIL.md"
   }
 }
